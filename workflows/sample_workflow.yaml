@@ -1,0 +1,396 @@
+# 智能故障排查工作流定义
+
+name: intelligent_fault_diagnosis
+description: "自动化故障排查和诊断工作流 - 使用AI工具辅助"
+
+# 工作流版本
+version: "1.0.0"
+author: "AI Tools Developer"
+created: "2026-04-30"
+
+# 触发器配置
+trigger:
+  type: manual
+  description: "手动触发或告警触发"
+  parameters:
+    - name: incident_id
+      description: "事件ID"
+      required: true
+      type: string
+    - name: severity
+      description: "严重程度"
+      required: false
+      type: string
+      default: "medium"
+      enum: ["low", "medium", "high", "critical"]
+
+# 工作流步骤
+steps:
+  - name: collect_fault_info
+    description: "收集故障信息"
+    timeout: 300  # 5分钟超时
+    retry:
+      max_attempts: 3
+      delay: 10  # 重试延迟10秒
+    
+    actions:
+      - tool: system
+        action: get_recent_logs
+        description: "获取最近日志"
+        params:
+          time_range: "30m"
+          log_path: "/var/log/app.log"
+          lines: 1000
+        output: logs
+      
+      - tool: system
+        action: get_system_metrics
+        description: "获取系统指标"
+        params:
+          metrics: ["cpu", "memory", "disk", "network"]
+          time_range: "30m"
+        output: metrics
+      
+      - tool: system
+        action: get_recent_changes
+        description: "获取最近变更"
+        params:
+          time_range: "2h"
+        output: recent_changes
+      
+      - tool: ai
+        action: analyze_fault_pattern
+        description: "AI分析故障模式"
+        model: "claude"  # 可切换为 "mimo" 或其他模型
+        prompt: |
+          你是一个资深运维专家。分析以下故障信息，识别可能的根因：
+          
+          ## 日志信息（最近1000行）
+          {logs}
+          
+          ## 系统指标（最近30分钟）
+          {metrics}
+          
+          ## 最近变更（最近2小时）
+          {recent_changes}
+          
+          请分析：
+          1. 故障类型（代码错误、资源不足、网络问题、配置错误等）
+          2. 可能的根因
+          3. 影响范围
+          4. 紧急程度
+          
+          输出格式：JSON
+        output: fault_pattern
+  
+  - name: diagnose_root_cause
+    description: "诊断根因"
+    timeout: 600  # 10分钟超时
+    depends_on: ["collect_fault_info"]
+    
+    actions:
+      - tool: ai
+        action: deep_analysis
+        description: "深入分析根因"
+        model: "claude"
+        prompt: |
+          基于以下信息，进行深入分析并提供修复建议：
+          
+          ## 故障模式分析结果
+          {fault_pattern}
+          
+          ## 历史相似案例
+          {similar_cases}
+          
+          ## 系统架构
+          {system_architecture}
+          
+          请提供：
+          1. 根因分析（详细到具体代码或配置）
+          2. 修复方案（详细到可执行的命令或代码）
+          3. 验证方法（如何验证修复成功）
+          4. 预防措施（如何避免再次发生）
+          
+          输出格式：Markdown
+        output: diagnosis_result
+      
+      - tool: knowledge_base
+        action: search_similar_cases
+        description: "搜索相似案例"
+        params:
+          query: "{fault_pattern.type}"
+          top_k: 5
+          min_similarity: 0.7
+        output: similar_cases
+  
+  - name: generate_fix_plan
+    description: "生成修复方案"
+    timeout: 300
+    depends_on: ["diagnose_root_cause"]
+    
+    actions:
+      - tool: ai
+        action: generate_fix_plan
+        description: "生成详细修复方案"
+        model: "claude"
+        prompt: |
+          根据根因分析结果，生成详细的修复方案：
+          
+          ## 根因
+          {diagnosis_result.root_cause}
+          
+          ## 修复步骤
+          请生成详细的、可执行的修复步骤，包括：
+          1. 每一步的具体操作（命令或代码）
+          2. 每一步的预期结果
+          3. 如果失败，备选方案
+          
+          ## 验证方法
+          - 如何验证修复成功？
+          - 需要检查哪些指标？
+          - 需要运行哪些测试？
+          
+          ## 回滚方案
+          - 如果修复失败，如何快速回滚？
+          - 回滚步骤是什么？
+          
+          输出格式：Markdown（包含代码块）
+        output: fix_plan
+      
+      - tool: human_review
+        action: request_review
+        description: "请求人工审核修复方案"
+        params:
+          reviewers: ["team_leader", "senior_engineer"]
+          timeout: 1800  # 30分钟审核超时
+        output: review_result
+  
+  - name: execute_fix
+    description: "执行修复"
+    timeout: 1800  # 30分钟超时
+    depends_on: ["generate_fix_plan"]
+    
+    actions:
+      - tool: human_approval
+        action: approve_fix_plan
+        description: "审批修复方案"
+        message: |
+          请审核以下修复方案：
+          
+          {fix_plan}
+          
+          是否批准执行？
+          批准请回复：APPROVE
+          拒绝请回复：REJECT，并说明原因
+        output: approval_result
+      
+      - tool: deployment
+        action: apply_fix
+        description: "应用修复"
+        condition: "approval_result == 'APPROVE'"
+        params:
+          fix_plan: "{approved_fix_plan}"
+          backup: true  # 自动备份
+          rollback_on_failure: true  # 失败时自动回滚
+        output: deployment_result
+      
+      - tool: monitoring
+        action: verify_fix
+        description: "验证修复效果"
+        timeout: 600
+        params:
+          expected_metrics: "{expected_metrics}"
+          check_interval: 60  # 每60秒检查一次
+          check_duration: 300  # 持续检查5分钟
+        output: verification_result
+  
+  - name: document_and_learn
+    description: "文档化和学习"
+    timeout: 300
+    depends_on: ["execute_fix"]
+    
+    actions:
+      - tool: knowledge_base
+        action: save_case
+        description: "保存案例到知识库"
+        params:
+          title: "故障案例：{fault_summary}"
+          content: |
+            # 故障案例：{fault_summary}
+            
+            ## 事件ID
+            {incident_id}
+            
+            ## 严重程度
+            {severity}
+            
+            ## 故障现象
+            {fault_pattern.symptoms}
+            
+            ## 根因分析
+            {diagnosis_result.root_cause}
+            
+            ## 修复方案
+            {fix_plan}
+            
+            ## 修复结果
+            {verification_result}
+            
+            ## 经验教训
+            {lessons_learned}
+          tags: ["{fault_pattern.type}", "{diagnosis_result.root_cause_type}"]
+          category: "fault_diagnosis"
+      
+      - tool: reporting
+        action: generate_postmortem
+        description: "生成事后复盘报告"
+        params:
+          incident_data: "{incident_data}"
+          template: "postmortem_template.md"
+          output_format: "markdown"
+        output: postmortem_report
+      
+      - tool: notification
+        action: send_report
+        description: "发送复盘报告"
+        params:
+          recipients: ["team@company.com", "management@company.com"]
+          subject: "事后复盘报告 - {incident_id}"
+          body: "{postmortem_report}"
+  
+  - name: continuous_improvement
+    description: "持续改进"
+    timeout: 600
+    depends_on: ["document_and_learn"]
+    
+    actions:
+      - tool: ai
+        action: suggest_improvements
+        description: "AI建议改进措施"
+        model: "claude"
+        prompt: |
+          分析本次故障处理过程，建议改进措施：
+          
+          ## 故障处理时间线
+          {timeline}
+          
+          ## 处理效率分析
+          - 故障发现时间：{detection_time}
+          - 故障定位时间：{diagnosis_time}
+          - 故障修复时间：{fix_time}
+          - 总耗时：{total_time}
+          
+          ## 问题分析
+          - 是否有可以自动化的环节？
+          - 是否有可以优化的流程？
+          - 是否缺少监控或告警？
+          
+          请提供：
+          1. 流程改进建议
+          2. 监控改进建议
+          3. 自动化改进建议
+          4. 优先级排序
+        output: improvement_suggestions
+      
+      - tool: task_management
+        action: create_improvement_tasks
+        description: "创建改进任务"
+        params:
+          suggestions: "{improvement_suggestions}"
+          assignee: "team_leader"
+          due_date: "7d"  # 7天内完成
+        output: improvement_tasks
+
+# 工作流输出
+outputs:
+  - name: diagnosis_result
+    description: "诊断结果"
+    type: object
+  
+  - name: fix_plan
+    description: "修复方案"
+    type: object
+  
+  - name: postmortem_report
+    description: "事后复盘报告"
+    type: string
+  
+  - name: improvement_tasks
+    description: "改进任务列表"
+    type: array
+
+# 工作流错误处理
+error_handling:
+  on_error:
+    action: notify_and_stop
+    notification:
+      to: ["oncall@company.com"]
+      subject: "工作流执行失败 - {workflow_name}"
+      body: "工作流 {workflow_name} 执行失败，步骤：{failed_step}，错误：{error_message}"
+  
+  on_timeout:
+    action: notify_and_stop
+    notification:
+      to: ["oncall@company.com"]
+      subject: "工作流执行超时 - {workflow_name}"
+      body: "工作流 {workflow_name} 执行超时，步骤：{timeout_step}"
+
+# 工作流使用说明
+usage: |
+  ## 使用方法
+  
+  ### 1. 手动触发
+  ```bash
+  # 使用WorkBuddy CLI触发
+  workbuddy workflow run intelligent_fault_diagnosis \
+    --param incident_id="INC-2026-0428-001" \
+    --param severity="high"
+  ```
+  
+  ### 2. 告警触发
+  在监控系统中配置告警时，自动触发工作流：
+  ```bash
+  # 监控脚本中
+  if [ "$cpu_usage" -gt "80" ]; then
+    workbuddy workflow run intelligent_fault_diagnosis \
+      --param incident_id="AUTO-$(date +%s)" \
+      --param severity="medium"
+  fi
+  ```
+  
+  ### 3. 查看工作流状态
+  ```bash
+  workbuddy workflow status --workflow-id="{workflow_id}"
+  ```
+  
+  ### 4. 查看工作流结果
+  ```bash
+  workbuddy workflow result --workflow-id="{workflow_id}"
+  ```
+  
+  ## 工作流执行流程
+  
+  1. **收集故障信息** → 自动收集日志、系统指标、最近变更
+  2. **诊断根因** → AI辅助分析，搜索相似案例
+  3. **生成修复方案** → AI生成详细修复步骤
+  4. **执行修复** → 人工审核后执行，自动验证
+  5. **文档化** → 保存案例，生成复盘报告
+  6. **持续改进** → AI建议改进措施，创建改进任务
+  
+  ## 注意事项
+  
+  1. 工作流需要配置相应的工具集成（AI模型、监控系统、知识库等）
+  2. 关键步骤（如执行修复）需要人工审核和确认
+  3. 建议先在测试环境验证工作流，再在生产环境使用
+  4. 定期回顾工作流执行结果，持续优化
+
+# 工作流版本历史
+changelog:
+  - version: "1.0.0"
+    date: "2026-04-30"
+    author: "AI Tools Developer"
+    changes:
+      - "初始版本"
+      - "支持故障信息收集、根因诊断、修复方案生成"
+      - "支持人工审核和自动化执行"
+      - "支持知识库积累和持续改进"

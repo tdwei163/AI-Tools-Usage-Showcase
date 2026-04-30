@@ -1,0 +1,43 @@
+# Python依赖包
+
+# 核心依赖
+python-dotenv>=1.0.0
+pandas>=2.0.0
+numpy>=1.24.0
+
+# 日志分析
+regex>=2023.0.0
+colorama>=0.4.6
+
+# 测试框架
+pytest>=7.4.0
+pytest-cov>=4.1.0
+pytest-mock>=3.11.0
+
+# API调用（用于AI模型集成）
+requests>=2.31.0
+openai>=1.0.0
+
+# 监控工具
+psutil>=5.9.0
+
+# CLI工具
+click>=8.1.0
+rich>=13.0.0
+
+# 文档生成
+mkdocs>=1.5.0
+mkdocs-material>=9.0.0
+
+# 代码质量
+flake8>=6.0.0
+black>=23.0.0
+isort>=5.12.0
+
+# 可选：如果需要对日志进行可视化
+matplotlib>=3.7.0
+seaborn>=0.12.0
+
+# 可选：如果需要发送告警通知
+smtplib2>=1.0.0
+requests>=2.31.0
